@@ -25,20 +25,39 @@ function createFitweClient({ url, email, password, fetchImpl = fetch, timeoutMs 
     token = data.token;
   }
 
-  /** Valida un QR de acceso. Devuelve la respuesta de FitWe: { status: "GRANTED"|"DENIED", message, reason, client }. */
-  async function validate(qrToken, direction) {
+  /** POST autenticado; si el servidor rechaza la sesión (401) inicia sesión de nuevo y repite una vez. */
+  async function authedPost(path, body) {
     if (!token) await login();
-    const type = direction === "exit" ? "exit" : "entry";
-    let res = await postJson("/api/admin-gym/access", { token: qrToken, type }, { Authorization: `Bearer ${token}` });
+    let res = await postJson(path, body, { Authorization: `Bearer ${token}` });
     if (res.status === 401) {
       await login();
-      res = await postJson("/api/admin-gym/access", { token: qrToken, type }, { Authorization: `Bearer ${token}` });
+      res = await postJson(path, body, { Authorization: `Bearer ${token}` });
     }
+    return res;
+  }
+
+  /**
+   * Valida un QR de acceso. Devuelve la respuesta de FitWe:
+   * { status: "GRANTED"|"DENIED", message, reason, accessLogId, client }.
+   */
+  async function validate(qrToken, direction) {
+    const type = direction === "exit" ? "exit" : "entry";
+    const res = await authedPost("/api/admin-gym/access", { token: qrToken, type });
     if (!res.ok) throw new Error(`FitWe respondió HTTP ${res.status} al validar el código`);
     return res.json();
   }
 
-  return { login, validate };
+  /** Informa a FitWe de si la controladora llegó a abrir la puerta de un acceso concedido. */
+  async function reportDoor(accessLogId, opened, error) {
+    const res = await authedPost("/api/admin-gym/access/door-result", {
+      accessLogId,
+      opened,
+      ...(opened ? {} : { error: String(error || "") }),
+    });
+    if (!res.ok) throw new Error(`FitWe respondió HTTP ${res.status} al guardar el resultado de la puerta`);
+  }
+
+  return { login, validate, reportDoor };
 }
 
 module.exports = { createFitweClient };

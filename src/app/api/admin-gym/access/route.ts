@@ -182,18 +182,21 @@ export async function POST(req: Request) {
     // dentro; solo queda constancia de que salió (aforo/duración de visita a futuro).
     if (direction === "EXIT") {
       logger.info(`Salida registrada para cliente ${client.id} en gimnasio ${auth.id}`);
-      await prisma.accessLog.create({
+      const exitLog = await prisma.accessLog.create({
         data: {
           userId: client.id,
           gymId: auth.id,
           status: "GRANTED",
           direction: "EXIT",
         },
+        select: { id: true },
       });
 
       return NextResponse.json({
         status: "GRANTED",
         message: "Salida Registrada",
+        // El programa de recepción usa este id para informar si la puerta llegó a abrirse.
+        accessLogId: exitLog?.id,
         client: {
           id: client.id,
           name: client.name,
@@ -302,18 +305,21 @@ export async function POST(req: Request) {
     }
 
     logger.info(`Acceso PERMITIDO para cliente ${client.id} en gimnasio ${auth.id}`);
-    await prisma.accessLog.create({
+    const grantedLog = await prisma.accessLog.create({
       data: {
         userId: client.id,
         gymId: auth.id,
         status: "GRANTED",
         direction: "ENTRY",
       },
+      select: { id: true },
     });
 
     return NextResponse.json({
       status: "GRANTED",
       message: "Acceso Permitido",
+      // El programa de recepción usa este id para informar si la puerta llegó a abrirse.
+      accessLogId: grantedLog?.id,
       client: {
         id: client.id,
         name: client.name,

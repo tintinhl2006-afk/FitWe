@@ -41,6 +41,8 @@ export async function GET(req: Request) {
           reason: true,
           direction: true,
           createdAt: true,
+          doorOpened: true,
+          doorError: true,
           user: { select: { name: true, lastName: true, email: true, image: true } },
         },
       }),
@@ -54,6 +56,9 @@ export async function GET(req: Request) {
         reason: r.reason,
         direction: r.direction,
         createdAt: r.createdAt.toISOString(),
+        // null = nadie informó (acceso validado desde la web/app, o un programa antiguo).
+        doorOpened: r.doorOpened,
+        doorError: r.doorError,
         user: {
           name: [r.user.name, r.user.lastName].filter(Boolean).join(" "),
           email: r.user.email,

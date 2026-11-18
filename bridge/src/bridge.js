@@ -16,6 +16,16 @@ const { normalizeToken, createDeduper } = require("./scanner");
 function createBridge({ fitwe, controller, log = console, now = Date.now, dedupeMs = 5000 }) {
   const isDuplicate = createDeduper(dedupeMs, now);
 
+  // Deja constancia en FitWe de si la puerta abrió. Que esto falle no cambia el resultado del acceso.
+  async function reportDoor(reader, result, opened, error) {
+    if (!result.accessLogId) return; // servidor antiguo: no devuelve el id del registro
+    try {
+      await fitwe.reportDoor(result.accessLogId, opened, error);
+    } catch (err) {
+      log.warn(`[${reader.name}] no se pudo guardar en FitWe el resultado de la puerta: ${err.message}`);
+    }
+  }
+
   return {
     async handleScan(reader, rawLine) {
       const token = normalizeToken(rawLine);
@@ -47,8 +57,10 @@ function createBridge({ fitwe, controller, log = console, now = Date.now, dedupe
           `[${reader.name}] ⚠ PERMITIDO a ${who} pero NO se pudo abrir la puerta ${reader.door}: ${err.message}. ` +
             `Ábrela a mano y revisa la controladora.`
         );
+        await reportDoor(reader, result, false, err.message);
         return { outcome: "GRANTED_NOT_OPENED", error: err.message, client: result.client };
       }
+      await reportDoor(reader, result, true);
 
       log.info(`[${reader.name}] PERMITIDO ${reader.direction === "exit" ? "(salida)" : "(entrada)"}: ${who} — puerta ${reader.door} abierta`);
       return { outcome: "OPENED", client: result.client };

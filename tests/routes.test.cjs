@@ -409,6 +409,7 @@ describe("gym access log: persistent, paginated, scoped to the gym", () => {
   const row = (n, over = {}) => ({
     id: `log${n}`, status: "GRANTED", reason: null, direction: "ENTRY",
     createdAt: new Date(Date.UTC(2026, 10, 18, 12, 0, n)),
+    doorOpened: null, doorError: null,
     user: { name: "Ana", lastName: "Pérez", email: `a${n}@x`, image: null, password: "no-debe-salir" },
     ...over,
   });
@@ -473,7 +474,107 @@ describe("gym access log: persistent, paginated, scoped to the gym", () => {
     assert.deepEqual(r.body.items[0], {
       id: "log1", status: "DENIED", reason: "EXPIRED", direction: "ENTRY",
       createdAt: "2026-11-18T12:00:01.000Z",
+      doorOpened: null, doorError: null,
       user: { name: "Ana Pérez", email: "a1@x", image: null },
     });
+  });
+
+  it("reports whether the door opened, so a granted access with a stuck turnstile is visible", async () => {
+    makeDb([row(1, { doorOpened: false, doorError: "sin conexión" }), row(2, { doorOpened: true })]);
+    const r = await get();
+    assert.deepEqual(
+      r.body.items.map((i) => [i.doorOpened, i.doorError]),
+      [[false, "sin conexión"], [true, null]]
+    );
+  });
+});
+
+// ───────────────────────── resultado de la puerta ─────────────────────────
+describe("gym access: the bridge reports whether the door opened", () => {
+  const doorResult = h.load("app/api/admin-gym/access/door-result/route.ts");
+  const ID = "3f2c8a52-1c9e-4d7a-9a0b-5c6d7e8f9a0b";
+  let updates;
+
+  const post = (body) =>
+    doorResult.POST(new Request("http://localhost/api/admin-gym/access/door-result", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    }));
+
+  beforeEach(() => {
+    updates = [];
+    state.session = { user: { id: "gym1", role: "GYM" } };
+    state.prisma = {
+      accessLog: {
+        updateMany: async (args) => {
+          updates.push(args);
+          return { count: state.updateCount ?? 1 };
+        },
+      },
+    };
+    state.updateCount = 1;
+  });
+
+  it("rejects anonymous callers and non-gym accounts", async () => {
+    state.session = null;
+    assert.equal((await post({ accessLogId: ID, opened: true })).status, 401);
+    state.session = { user: { id: "u1", role: "USER" } };
+    assert.equal((await post({ accessLogId: ID, opened: true })).status, 403);
+    assert.equal(updates.length, 0);
+  });
+
+  it("validates the payload", async () => {
+    for (const bad of ["no es json", { opened: true }, { accessLogId: "x", opened: true }, { accessLogId: ID, opened: "yes" }, { accessLogId: ID }]) {
+      assert.equal((await post(bad)).status, 400, JSON.stringify(bad));
+    }
+    assert.equal(updates.length, 0);
+  });
+
+  it("only touches a GRANTED access of the calling gym", async () => {
+    const r = await post({ accessLogId: ID, opened: true });
+    assert.equal(r.status, 200);
+    assert.deepEqual(updates[0].where, { id: ID, gymId: "gym1", status: "GRANTED" });
+  });
+
+  it("stores the failure reason, trimmed and capped", async () => {
+    await post({ accessLogId: ID, opened: false, error: "  " + "x".repeat(500) + "  " });
+    assert.equal(updates[0].data.doorOpened, false);
+    assert.equal(updates[0].data.doorError.length, 200);
+  });
+
+  it("clears the error when the door opened, and ignores a stray error text", async () => {
+    await post({ accessLogId: ID, opened: true, error: "viejo" });
+    assert.deepEqual(updates[0].data, { doorOpened: true, doorError: null });
+  });
+
+  it("answers 404 when there is nothing to update (other gym, denied access, unknown id)", async () => {
+    state.updateCount = 0;
+    assert.equal((await post({ accessLogId: ID, opened: true })).status, 404);
+  });
+});
+
+describe("gym access: the response carries the id of the access it recorded", () => {
+  const access = h.load("app/api/admin-gym/access/route.ts");
+
+  it("returns accessLogId for a granted entry and a granted exit", async () => {
+    state.session = { user: { id: "gym1", role: "GYM" } };
+    state.prisma = {
+      user: {
+        findUnique: async () => ({
+          id: "m1", gymId: "gym1", name: "Ana", email: "a@x", image: null, subscriptionStatus: "ACTIVE",
+          subscriptionEndDate: null, creditsRemaining: null, plan: { name: "Mensual", price: 10, billingType: "MONTHLY" },
+        }),
+        findFirst: async () => ({ id: "m1" }),
+      },
+      accessLog: {
+        findFirst: async () => null,
+        create: async ({ data }) => ({ id: `id-${data.direction}` }),
+      },
+    };
+    const entry = await access.POST(jsonRequest({ manualInput: "a@x", type: "entry" }));
+    assert.deepEqual([entry.body.status, entry.body.accessLogId], ["GRANTED", "id-ENTRY"]);
+    const exit = await access.POST(jsonRequest({ manualInput: "a@x", type: "exit" }));
+    assert.deepEqual([exit.body.status, exit.body.accessLogId], ["GRANTED", "id-EXIT"]);
   });
 });

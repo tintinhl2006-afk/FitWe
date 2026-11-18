@@ -447,6 +447,10 @@ model AccessLog {
   reason    String? // e.g. "EXPIRED", "INACTIVE_SUBSCRIPTION", etc.
   direction AccessDirection @default(ENTRY)
   createdAt DateTime        @default(now())
+  // What the reception bridge reported after a GRANTED access: did the controller open the door?
+  // NULL = no report (accesses validated from the web page or the app, or by an older bridge).
+  doorOpened Boolean?
+  doorError  String?
 
   user User @relation("UserAccessLogs", fields: [userId], references: [id], onDelete: Cascade)
   gym  User @relation("GymAccessLogs", fields: [gymId], references: [id], onDelete: Cascade)

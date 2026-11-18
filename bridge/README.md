@@ -81,7 +81,8 @@ No escanees "Restore default settings": lo devuelve a fábrica.
 | QR caducado, repetido o cuota inactiva | No abre; escribe el motivo |
 | Lo leído no es un QR de FitWe (p. ej. una tarjeta) | Lo ignora |
 | Sin red hacia FitWe | No abre; escribe el error |
-| FitWe permite pero la controladora no abre | **Escribe un ERROR bien visible**: la persona ya tiene el acceso registrado (y el crédito descontado en bonos) y hay que abrir a mano |
+| FitWe permite pero la controladora no abre | **Escribe un ERROR bien visible** y lo **anota en FitWe**: en el historial de accesos de la web aparece "La puerta no abrió". La persona ya tiene el acceso registrado (y el crédito descontado en bonos), así que hay que abrir a mano |
+| FitWe permite y la puerta abre | Lo anota en FitWe (`doorOpened`) además de en el registro local |
 | La sesión de FitWe caduca | Vuelve a iniciar sesión sola |
 | El lector se desconecta | Reintenta abrir el puerto cada 5 s |
 
@@ -95,7 +96,9 @@ No escanees "Restore default settings": lo devuelve a fábrica.
 
 ## Limitaciones conocidas
 
-- Si la controladora falla después de que FitWe conceda el acceso, el crédito ya se descontó. Aún no
-  hay un "deshacer" automático.
+- Si la controladora falla después de que FitWe conceda el acceso, el crédito ya se descontó. El fallo
+  queda anotado en FitWe, pero aún no hay un "deshacer" (devolver el crédito) automático.
+- El resultado de la puerta solo se guarda si el servidor de FitWe tiene la versión que lo admite
+  (columna `doorOpened` de `AccessLog`); con un servidor más antiguo el programa lo omite sin errores.
 - Los dos sentidos del torno se tratan como dos "puertas" de la controladora (1 y 2); hay que
   configurarlas así en la controladora.

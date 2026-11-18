@@ -38,6 +38,9 @@ interface AccessLogItem {
   reason: string | null;
   direction: "ENTRY" | "EXIT";
   createdAt: string;
+  // false = FitWe concedió el acceso pero la controladora no abrió la puerta; null = sin información.
+  doorOpened: boolean | null;
+  doorError: string | null;
   user: { name: string; email: string; image: string | null };
 }
 
@@ -699,16 +702,26 @@ export default function AccessControlPage() {
                       </div>
                     </div>
 
-                    <span
-                      className={cn(
-                        "text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md text-center shrink-0 max-w-[45%]",
-                        item.status === "GRANTED"
-                          ? "bg-emerald-50 dark:bg-emerald-950/20 text-emerald-600 dark:text-emerald-400"
-                          : "bg-red-50 dark:bg-red-950/20 text-red-500 dark:text-red-400"
+                    <div className="flex flex-col items-end gap-1 shrink-0 max-w-[45%]">
+                      <span
+                        className={cn(
+                          "text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md text-center",
+                          item.status === "GRANTED"
+                            ? "bg-emerald-50 dark:bg-emerald-950/20 text-emerald-600 dark:text-emerald-400"
+                            : "bg-red-50 dark:bg-red-950/20 text-red-500 dark:text-red-400"
+                        )}
+                      >
+                        {item.status === "GRANTED" ? "Permitido" : (item.reason && REASON_LABELS[item.reason]) || "Denegado"}
+                      </span>
+                      {item.status === "GRANTED" && item.doorOpened === false && (
+                        <span
+                          title={item.doorError || undefined}
+                          className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md text-center bg-amber-50 dark:bg-amber-950/20 text-amber-600 dark:text-amber-400"
+                        >
+                          La puerta no abrió
+                        </span>
                       )}
-                    >
-                      {item.status === "GRANTED" ? "Permitido" : (item.reason && REASON_LABELS[item.reason]) || "Denegado"}
-                    </span>
+                    </div>
                   </div>
                 ))
               )}

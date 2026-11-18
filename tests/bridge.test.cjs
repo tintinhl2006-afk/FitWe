@@ -177,7 +177,7 @@ describe("bridge fitwe client", () => {
         }
         return res.end(JSON.stringify({ token: state.validToken, user: { role: state.loginRole } }));
       }
-      if (req.url === "/api/admin-gym/access") {
+      if (req.url === "/api/admin-gym/access" || req.url === "/api/admin-gym/access/door-result") {
         if (req.headers.authorization !== `Bearer ${state.validToken}`) {
           res.writeHead(401);
           return res.end(JSON.stringify({ message: "No autorizado" }));
@@ -224,6 +224,26 @@ describe("bridge fitwe client", () => {
     await assert.rejects(() => make("otra").validate(TOKEN, "entry"), /correo y la contraseña/);
   });
 
+  it("informa del resultado de la puerta con el id del acceso", async () => {
+    const c = make();
+    await c.reportDoor("log-1", true);
+    await c.reportDoor("log-2", false, "sin conexión");
+    const reports = calls.filter((x) => x.url === "/api/admin-gym/access/door-result");
+    assert.deepEqual(reports.map((r) => r.body), [
+      { accessLogId: "log-1", opened: true },
+      { accessLogId: "log-2", opened: false, error: "sin conexión" },
+    ]);
+    assert.equal(reports[0].auth, "Bearer T1");
+  });
+
+  it("renueva la sesión también al informar de la puerta", async () => {
+    const c = make();
+    await c.validate(TOKEN, "entry");
+    state.validToken = "T2";
+    await c.reportDoor("log-1", true);
+    assert.equal(calls.filter((x) => x.url === "/api/auth/mobile-login").length, 2);
+  });
+
   it("rechaza una cuenta que no es de gimnasio", async () => {
     state.loginRole = "USER";
     await assert.rejects(() => make().validate(TOKEN, "entry"), /no es de tipo gimnasio/);
@@ -234,13 +254,17 @@ describe("bridge fitwe client", () => {
 describe("bridge: de la lectura a la puerta", () => {
   const entry = { name: "entrada", direction: "entry", door: 1 };
   const exit = { name: "salida", direction: "exit", door: 2 };
-  let opened, validations, answer, openError;
+  let opened, validations, answer, openError, reports, reportError;
 
   const fitwe = {
     validate: async (token, direction) => {
       validations.push({ token, direction });
       if (answer instanceof Error) throw answer;
       return answer;
+    },
+    reportDoor: async (id, ok, error) => {
+      if (reportError) throw reportError;
+      reports.push({ id, ok, error });
     },
   };
   const controller = {
@@ -254,8 +278,10 @@ describe("bridge: de la lectura a la puerta", () => {
   beforeEach(() => {
     opened = [];
     validations = [];
+    reports = [];
+    reportError = null;
     openError = null;
-    answer = { status: "GRANTED", message: "Acceso Permitido", client: { name: "Ana" } };
+    answer = { status: "GRANTED", message: "Acceso Permitido", accessLogId: "log-1", client: { name: "Ana" } };
     bridge = createBridge({ fitwe, controller, log: silent });
   });
 
@@ -284,6 +310,37 @@ describe("bridge: de la lectura a la puerta", () => {
     const r = await bridge.handleScan(entry, TOKEN);
     assert.equal(r.outcome, "GRANTED_NOT_OPENED");
     assert.match(r.error, /sin conexión/);
+  });
+
+  it("deja constancia en FitWe de que la puerta abrió", async () => {
+    await bridge.handleScan(entry, TOKEN);
+    assert.deepEqual(reports, [{ id: "log-1", ok: true, error: undefined }]);
+  });
+
+  it("deja constancia en FitWe de que la puerta NO abrió, con el motivo", async () => {
+    openError = new Error("sin conexión");
+    await bridge.handleScan(entry, TOKEN);
+    assert.deepEqual(reports, [{ id: "log-1", ok: false, error: "sin conexión" }]);
+  });
+
+  it("si FitWe no puede guardar el resultado, el acceso sigue contando como abierto", async () => {
+    reportError = new Error("HTTP 500");
+    const r = await bridge.handleScan(entry, TOKEN);
+    assert.equal(r.outcome, "OPENED");
+    assert.deepEqual(opened, [1]);
+  });
+
+  it("con un servidor antiguo (sin id de registro) no intenta informar", async () => {
+    answer = { status: "GRANTED", message: "ok", client: { name: "Ana" } };
+    const r = await bridge.handleScan(entry, TOKEN);
+    assert.equal(r.outcome, "OPENED");
+    assert.deepEqual(reports, []);
+  });
+
+  it("un acceso denegado no informa de ninguna puerta", async () => {
+    answer = { status: "DENIED", reason: "EXPIRED", message: "caducado", client: { name: "Ana" } };
+    await bridge.handleScan(entry, TOKEN);
+    assert.deepEqual(reports, []);
   });
 
   it("FitWe inaccesible: no abre y lo marca como error", async () => {
